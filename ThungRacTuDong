@@ -1,0 +1,68 @@
+#include <Servo.h>
+
+// ==== CHÂN KẾT NỐI ARDUINO ====
+#define TRIG_PIN   12
+#define ECHO_PIN   13
+#define SERVO_PIN   7
+
+// ==== CẤU HÌNH ====
+#define GOC_DONG        0
+#define GOC_MO          120
+#define OPEN_THRESH_CM  20   // mở nếu < 20cm
+#define KEEP_THRESH_CM  25   // giữ mở nếu < 25cm (hysteresis)
+#define CLOSE_DELAY_MS  2000 // đóng sau 2s kể từ khi KHÔNG còn tay
+
+Servo myservo;
+bool isOpen = false;
+unsigned long lastNearTime = 0;  // lần cuối còn thấy tay
+unsigned long lastSample = 0;
+
+long readDistanceCm() {
+  // xung TRIG 10us
+  digitalWrite(TRIG_PIN, LOW);  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH); delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  // timeout để tránh kẹt: 30ms ~ 5m
+  unsigned long dur = pulseIn(ECHO_PIN, HIGH, 30000UL);
+  if (dur == 0) return -1; // không đọc được
+  return (long)(dur * 0.034 / 2.0);
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  myservo.attach(SERVO_PIN);
+  myservo.write(GOC_DONG);
+  Serial.println("=== SMART BIN READY ===");
+}
+
+void loop() {
+  // lấy mẫu mỗi ~100ms cho mượt
+  if (millis() - lastSample < 100) return;
+  lastSample = millis();
+
+  long d = readDistanceCm();
+  Serial.print("Distance: "); Serial.print(d); Serial.println(" cm");
+
+  bool near = (d > 0 && d < KEEP_THRESH_CM);   // còn thấy tay/vật gần?
+
+  // Nếu thấy tay gần → ghi nhận thời điểm "near"
+  if (near) lastNearTime = millis();
+
+  // MỞ nắp khi tay rất gần và đang đóng
+  if (d > 0 && d < OPEN_THRESH_CM && !isOpen) {
+    myservo.write(GOC_MO);
+    isOpen = true;
+    Serial.println(">>> Mo nap");
+  }
+
+  // ĐÓNG nắp khi đã mở và KHÔNG thấy tay liên tục > 2s
+  if (isOpen && (millis() - lastNearTime > CLOSE_DELAY_MS)) {
+    myservo.write(GOC_DONG);
+    isOpen = false;
+    Serial.println("<<< Dong nap");
+  }
+}
